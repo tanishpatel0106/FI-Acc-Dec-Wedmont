@@ -1,0 +1,255 @@
+\documentclass[11pt,letterpaper]{article}
+\usepackage[margin=0.72in,top=0.62in,bottom=0.62in]{geometry}
+\usepackage{newtxtext,newtxmath}
+\usepackage{graphicx,booktabs,xcolor,amsmath,caption,subcaption,enumitem,titlesec,array,multirow}
+\usepackage[hidelinks]{hyperref}
+\usepackage{microtype,float}
+
+\definecolor{navy}{HTML}{14213D}
+\definecolor{ochre}{HTML}{8A5A1C}
+\definecolor{slate}{HTML}{4A5260}
+\titleformat{\section}{\normalsize\bfseries\color{navy}}{\thesection}{0.6em}{}
+\titlespacing*{\section}{0pt}{7pt}{3pt}
+\titleformat{\paragraph}[runin]{\normalsize\bfseries\color{navy}}{}{0pt}{}[.]
+\titlespacing*{\paragraph}{0pt}{3pt}{0.5em}
+\captionsetup{font=small,labelfont={bf,color=navy},skip=3pt}
+\setlist{nosep,leftmargin=1.3em}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{3pt}
+\setlength{\tabcolsep}{4.5pt}
+\renewcommand{\arraystretch}{1.08}
+\newcommand{\origin}[1]{\textsc{\color{ochre}#1}}
+\pagestyle{plain}
+
+\begin{document}
+
+{\color{navy}\bfseries\LARGE Dynamic Credit Allocation Across Market Regimes}\\[2pt]
+{\color{slate}\large A Systematic Approach to Fixed-Income Portfolio Construction}\\[4pt]
+{\small Tanish Patel \quad$\cdot$\quad Columbia University \quad$\cdot$\quad December 2026 \quad$\cdot$\quad Research note for discussion; not investment advice}
+
+\vspace{4pt}
+\noindent\colorbox{navy!5}{\parbox{\dimexpr\linewidth-2\fboxsep}{\small
+\textbf{Summary.} I asked whether moving between Treasuries, investment-grade (IG) and high-yield (HY) credit as spreads change
+beats a static fixed-income mix after costs and out of sample. Answer: \emph{spread level is a genuine signal}: the Baa--Treasury
+spread forecasts 12-month credit excess returns with an out-of-sample $R^2$ of 0.30 over 1963--2023. But \emph{a regime-timing rule that robustly
+beats static is not established}. A pre-specified four-regime rule earns a Sharpe ratio of 0.71 against 0.63 for static over 2003--24
+(difference +0.07, 95\% CI $-0.10$ to $+0.28$); it loses significantly over 1963--2002. De-risking helped in slow credit crises (GFC drawdown
+$-2.6\%$ vs $-7.0\%$), not in gap or inflation shocks. Figures are rendered by the research application itself; tables are computed for this note.}}
+
+\section{Questions and provenance}
+Five questions: (1) Is the credit premium state-dependent? (2) Can simple, point-in-time signals identify the states?
+(3) Does dynamic allocation across Treasuries, IG and HY beat static mixes on a risk-adjusted basis, net of costs?
+(4) How does it behave in inflationary, recessionary and liquidity shocks? (5) Does any result survive out-of-time testing?
+To keep claims honest, every result is labelled by origin:
+\begin{itemize}
+\item \origin{existing} --- the research application (\emph{LIFECYCLE}) I built for multi-asset allocation research: a point-in-time panel
+of 97 monthly series with publication lags, scenario generators (stationary block bootstrap, Student-$t$, Markov switching), fixed-income
+analytics, a cost-aware ledger, bootstrap inference and run-ID provenance. Figures~\ref{fig:signal}--\ref{fig:dd} are its own views.
+\item \origin{new} --- the credit regime study in this note (classifier, six strategies, stress, attribution, three eras), built on those modules.
+\item \origin{proposed} --- issuer-level extensions in \S\ref{sec:ext}; none is built or tested.
+\end{itemize}
+
+\begin{figure}[H]
+\centering
+\begin{subfigure}[t]{0.495\linewidth}\centering
+\includegraphics[width=\linewidth]{figures/FI-09.png}
+\caption{View FI-09 (Fixed Income \& Credit). Baa$-$Aaa and Baa$-$10Y spreads, 1953--2026.}
+\end{subfigure}\hfill
+\begin{subfigure}[t]{0.495\linewidth}\centering
+\includegraphics[width=\linewidth]{figures/MS-06.png}
+\caption{View MS-06 (Market State). Filtered two-state Markov-switching probabilities.}
+\end{subfigure}
+\caption{\origin{existing} The two state variables the application already tracks. Left: the Baa$-$10Y spread is the signal used
+throughout this note. Right: the application's inflation/volatility regime model, fitted on 1941--2024 (catalog \texttt{6c04a58a}); its
+inflationary high-volatility state dominates the 1970s and early 1980s, the periods in which duration failed as a hedge (\S\ref{sec:stress}).
+Public FRED data; screenshots of the running application.}
+\label{fig:signal}
+\end{figure}
+
+\section{Data and design}
+\paragraph{Returns} Primary sample January 2003 -- December 2024 (264 months): value-weighted IG and HY indexes aggregated from WRDS Bond
+Returns (TRACE), CRSP 2/5/10-year Treasury and T-bill returns. Only portfolio-level aggregates are reported, per the platform's data-licensing
+rules. Two older eras reprice Moody's Baa and Treasury yields as 10-year par bonds with the application's par-bond model: 1963--2002
+(\emph{out of sample}) and 1929--62 (Baa vs Aaa; a \emph{holdout} opened once, after all rules were frozen). Pre-2003 returns are therefore model-generated.
+
+\paragraph{Regimes} With $s_t$ the Baa$-$10Y spread, $m_t$ its trailing 120-month median and $\Delta_6 s_t=s_t-s_{t-6}$:
+\[
+\text{wide}_t=\mathbf 1[s_t>m_t],\qquad \text{widening}_t=\mathbf 1[\Delta_6 s_t>0],
+\]
+giving \emph{Recovery} (wide, tightening), \emph{Expansion} (tight, tightening), \emph{Late cycle} (tight, widening) and \emph{Stress}
+(wide, widening). The regime observed at the end of month $t$ sets weights for $t+1$; every threshold uses trailing data only.
+
+\paragraph{Strategies} Static core (10\% bills; 10/15/15\% 2/5/10Y; 35\% IG; 15\% HY), Treasury-only (equal 2/5/10Y), credit-heavy
+(50/50 IG/HY), a vol-managed credit sleeve (scaled by expanding-median over trailing 6-month volatility, clipped 0.4--1.5), and the
+\textbf{regime rule}, a lookup table fixed before testing (Table~\ref{tab:weights}). A static mix at the rule's average weights (44\% credit)
+separates timing from average exposure. One-way costs: 0/1/1.5/2\,bp for bills/2Y/5Y/10Y, 10\,bp IG, 25\,bp HY, charged on traded
+notional against drifted weights; sensitivity at 0--4$\times$.
+
+\paragraph{Inference} Sharpe differences use a \emph{paired} stationary block bootstrap (5,000 resamples, Politis--White block length,
+minimum 3 months); predictive regressions report Newey--West $t$-statistics and Campbell--Thompson out-of-sample $R^2$.
+
+\begin{table}[h]
+\centering\small
+\caption{\origin{new} Regime-rule weights (\%) and regime frequency, 2003--24. Expansion equals the static core.}
+\label{tab:weights}
+\begin{tabular}{lrrrrrrrr}
+\toprule
+Regime & Bills & 2Y & 5Y & 10Y & IG & HY & Credit & Months\\
+\midrule
+Recovery   & 5  & 5  & 10 & 10 & 35 & 35 & 70 & 48\\
+Expansion  & 10 & 10 & 15 & 15 & 35 & 15 & 50 & 112\\
+Late cycle & 10 & 15 & 20 & 20 & 30 & 5  & 35 & 46\\
+Stress     & 15 & 20 & 25 & 20 & 15 & 5  & 20 & 58\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section{Is the credit premium state-dependent?}
+Yes, strongly in level and weakly in direction (Table~\ref{tab:states}). Sorting months by where the spread sits in its trailing 10-year
+range, HY's next-12-month excess return over Treasuries was 17.0\% from the widest third and 1.6\% from the tightest (IG: 6.3\% vs 0.4\%);
+the 1963--2002 proxy gives the same ordering (3.0\% vs $-0.3\%$). Over 1963--2023 a one-standard-deviation wider spread
+(0.77\,pp) predicts +2.97\% credit excess return ($t_{NW}=5.8$, OOS $R^2=0.30$). The six-month \emph{change} has no out-of-sample power
+(OOS $R^2\approx0.00$); the curve slope adds little (0.02). Conditioning on regime, duration-hedged returns are concentrated in Recovery.
+Stress is positive on average but noisy: spreads overshoot and snap back.
+
+\begin{table}[h]
+\centering\small
+\caption{\origin{new} State dependence, 2003--24. Annualised duration-hedged excess returns by regime (standard errors), and mean forward
+12-month excess returns by spread tercile.}
+\label{tab:states}
+\begin{tabular}{lrrr@{\hspace{16pt}}l>{\raggedleft\arraybackslash}p{1.25cm}>{\raggedleft\arraybackslash}p{1.25cm}}
+\toprule
+\multicolumn{4}{c}{By regime (hedged, \% p.a.)} & \multicolumn{3}{c}{By spread tercile (fwd 12m, \%)}\\
+\cmidrule(r{12pt}){1-4}\cmidrule{5-7}
+Regime & $n$ & IG & HY & Tercile & IG & HY\\
+\midrule
+Recovery   & 48  & 6.3 (2.0)  & 21.1 (4.3) & Tight  & 0.4 & 1.6\\
+Expansion  & 112 & 0.3 (1.1)  & 3.2 (2.3)  & Middle & 1.4 & 4.2\\
+Late cycle & 46  & $-0.4$ (1.5) & $-0.2$ (2.7) & Wide   & 6.3 & 17.0\\
+Stress     & 58  & 5.8 (3.5)  & 9.5 (9.9)  & & & \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section{Does dynamic allocation beat static?}
+Not robustly (Table~\ref{tab:bt}). Over 2003--24 the regime rule has the highest Sharpe and Sortino ratios among the fixed-income-only
+mixes and the lowest volatility and drawdown, net of about 12\,bp a year of costs. But the Sharpe gain over static, +0.07, has a 95\% CI of
+$-0.10$ to $+0.28$, and it is concentrated in 2003--13 (1.36 vs 1.09); in 2014--24 the rule lags (0.17 vs 0.24). Against the
+exposure-matched static mix the gap is similar (+0.08, CI $-0.09$ to $+0.27$), so what gain there is comes from timing, not average credit.
+The edge is gone at four times base costs (Sharpe 0.62 vs 0.63). Credit-heavy earns the most but with 21\% drawdowns; Treasury-only is
+significantly worse than static ($-0.37$, CI $-0.76$ to $-0.00$). Vol-managed credit underperforms ($-0.18$, CI $-0.40$ to $0.00$):
+volatility peaks when spreads are widest and forward returns highest, so scaling on volatility sells credit at the wides.
+
+\begin{table}[h]
+\centering\small
+\caption{\origin{new} Strategy performance, Jan 2003 -- Dec 2024, monthly rebalancing, net of costs. VaR/ES are 95\% one-month; turnover one-way.}
+\label{tab:bt}
+\begin{tabular}{lrrrrrrrr}
+\toprule
+Strategy & Return & Vol & Sharpe & Sortino & Max DD & VaR & ES & Turnover\\
+\midrule
+Treasury only            & 2.6\% & 4.3\% & 0.26 & 0.39 & $-14.3\%$ & 1.8\% & 2.5\% & 3\%\\
+Static core (50\% credit)& 4.2\% & 4.2\% & 0.63 & 0.97 & $-13.7\%$ & 1.9\% & 2.6\% & 5\%\\
+Credit heavy             & 6.7\% & 7.2\% & 0.73 & 1.12 & $-21.0\%$ & 2.1\% & 4.4\% & 4\%\\
+Vol-managed credit       & 3.3\% & 4.0\% & 0.46 & 0.65 & $-15.0\%$ & 1.7\% & 2.6\% & 61\%\\
+\textbf{Regime rule}     & \textbf{4.4\%} & \textbf{4.0\%} & \textbf{0.71} & \textbf{1.13} & $\mathbf{-13.6\%}$ & \textbf{1.7\%} & \textbf{2.4\%} & \textbf{57\%}\\
+Static, matched (44\%)   & 4.0\% & 4.1\% & 0.63 & 0.96 & $-13.3\%$ & 1.9\% & 2.5\% & 5\%\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section{Downside and stress}\label{sec:stress}
+Protection depends on the type of shock (Table~\ref{tab:episodes}). In \emph{slow, credit-led} sell-offs the signal has time to move:
+the rule's GFC peak-to-trough drawdown was $-2.6\%$ against $-7.0\%$ for static, and it made 1.0\% through the 2015--16 energy sell-off
+while static lost 1.2\%. In the \emph{COVID gap shock} spreads blew out within weeks, the monthly signal had not moved, and the rule lost
+exactly what static lost. In \emph{inflation shocks} rates and spreads fell together, so rotating into Treasuries did not help: the rule
+matched static in 2022 and did worse in 1979--81. Figure~\ref{fig:inflation}, from the application, shows why: in every year with inflation
+above roughly 6\% the 10-year yield rose. On simulated tails (20,000 bootstrap 12-month paths of joint strategy returns), 12-month
+95\% expected shortfall is 4.7\% for the rule, 5.4\% for static, 6.3\% for Treasuries and 11.0\% for credit-heavy; the ranking holds with
+6- and 12-month blocks that preserve crisis clustering.
+
+\begin{figure}[h]
+\centering
+\begin{minipage}[c]{0.54\linewidth}\centering
+\includegraphics[width=\linewidth]{figures/SC-08.png}
+\end{minipage}\hfill
+\begin{minipage}[c]{0.43\linewidth}
+\captionof{figure}{\origin{existing} Application view SC-08 (Scenarios \& Risk $\rightarrow$ Stress; run \texttt{650ee98113}). Annual CPI
+inflation against the 12-month change in the 10-year Treasury yield, one point per year, public data. High-inflation years cluster in the upper
+right: yields rose and Treasury prices fell. This is the mechanism behind 1979--81 and 2022 in Table~\ref{tab:episodes}: when the shock is
+inflation, long Treasuries are not a hedge for credit, and a credit de-risking rule that buys duration does not protect the portfolio.}
+\label{fig:inflation}
+\end{minipage}
+\end{figure}
+
+\begin{table}[h]
+\centering\small
+\caption{\origin{new} Cumulative returns over stress episodes, net of costs (\%). 1979--81 uses the model-generated proxy.}
+\label{tab:episodes}
+\begin{tabular}{llrrrr}
+\toprule
+Episode & Type & Treasury & Static & Regime rule & Credit heavy\\
+\midrule
+GFC, Jul 07 -- Mar 09        & Recession, liquidity & 21.0 & 6.6   & 12.5  & $-9.6$\\
+Energy/HY, Jun 15 -- Feb 16  & Credit-specific      & 2.8  & $-1.2$ & 1.0  & $-7.5$\\
+Q4 2018                      & Growth scare         & 2.7  & 0.4   & 1.3   & $-2.5$\\
+COVID, Feb -- Mar 20         & Liquidity gap        & 4.6  & $-2.4$ & $-2.4$ & $-11.3$\\
+2022, Jan -- Oct             & Inflation, rates     & $-11.5$ & $-13.0$ & $-12.9$ & $-14.8$\\
+1979--81 Volcker (proxy)     & Inflation, rates     & $-10.3$ & $-5.1$ & $-6.8$ & $-6.8$\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section{Exposures and attribution}
+Regressing excess returns on the 10-year Treasury's, IG has an empirical rate beta of 0.51 and HY of about zero; spread betas are 3.2 (IG)
+and 7.8 (HY). Over 2003--24 the static core earned 1.50\% a year from cash, 0.76\% from duration and 1.95\% from credit, so
+credit, not duration, delivered the excess return. Relative to static, the rule gained 0.67\% a year from overweighting HY in Recovery and gave
+back 0.42\% a year de-risking in Stress. The value lies in \emph{buying wide spreads}, not in running from widening ones.
+Duration is the other half of the trade, and its own risk is not small: Figure~\ref{fig:dd}, from the application, shows that the
+10-year Treasury's worst real drawdowns, roughly $-55\%$ by 1981 and $-35\%$ after 2020, came in inflationary periods. That is the
+regime in which a credit rule that de-risks into duration cannot protect the portfolio.
+
+\begin{figure}[H]
+\centering
+\begin{minipage}[c]{0.56\linewidth}\centering
+\includegraphics[width=\linewidth]{figures/SC-14.png}
+\end{minipage}\hfill
+\begin{minipage}[c]{0.41\linewidth}
+\captionof{figure}{\origin{existing} Application view SC-14 (Scenarios \& Risk $\rightarrow$ Historical analytics). Real (CPI-deflated)
+drawdowns by sleeve, 1941--2024, public data. The 10-year Treasury's deepest real losses coincide with the inflationary regime in Figure~1(b).}
+\label{fig:dd}
+\end{minipage}
+\end{figure}
+
+\section{Robustness across eras}
+The same rule with the same thresholds gives Sharpe differences of +0.07 (CI $-0.10$, $+0.28$) in 2003--24, $-0.07$ ($-0.13$, $-0.02$) in
+1963--2002 and +0.16 ($-0.06$, $+0.33$) in the 1929--62 holdout. All 18 cells of a sensitivity grid (median windows 60/120/180 months,
+change horizons 3/6/12, thresholds 0.5/0.6) are reported, and the best cell was not promoted. After seeing that level, not momentum, carries the
+signal, I built one \emph{post-hoc} rule that tilts credit to 35/50/65\% by spread tercile. It looked good in the eras that informed it
+(+0.04 in 2003--24; +0.05, CI $+0.02$ to $+0.08$, in 1963--2002) and \textbf{failed the untouched 1929--62 holdout} ($-0.12$, CI $-0.20$ to $-0.06$).
+The signal is real; the mapping from signal to weights is fragile.
+
+\section{Proposed extensions (not built)}\label{sec:ext}
+The same point-in-time and bootstrap machinery extends naturally to issuer level. The application already reserves a view for this
+(FI-14, ``credit quality / duration surface''), currently marked \emph{unavailable} pending bond-level data. Proposals: (i) cross-sectional
+selection within IG and HY on WRDS Bond Returns, using value (spread against a fitted rating/duration curve), momentum, quality and
+low-risk signals, net of bid--ask costs; (ii) duration-times-spread (DTS) risk budgeting so credit is sized continuously in risk units
+rather than switched between regimes; (iii) rating-level OAS and CDX in place of Baa$-$Treasury, with daily data for gap risk;
+(iv) shock-aware hedging, using CDX for credit shocks and shorter duration for inflation shocks.
+
+\section{Conclusions and limitations}
+\begin{itemize}
+\item \textbf{Supported:} spread level forecasts credit excess returns across 60 years; credit, not duration, earned the excess return;
+de-risking reduced drawdowns in slow credit crises; volatility scaling hurts credit.
+\item \textbf{Not supported:} a stable Sharpe gain from regime timing; Treasuries as a universal hedge; the post-hoc value tilt.
+\item \textbf{Limitations:} the TRACE-based HY index excludes bonds that stop trading, which likely understates default losses and flatters
+credit-heavy results (it matters less for timing comparisons, which hold the same indexes); pre-2003 returns are yield-based proxies; Moody's
+Baa is a monthly average that mixes credit risk with Treasury moves; one crisis (2008) dominates 2003--24.
+\end{itemize}
+
+\vspace{2pt}
+{\footnotesize\color{slate}\textbf{Reproducibility.} Code: \texttt{research/credit\_regime\_study/analysis.py} (results) and
+\texttt{brief/} (this note). Panel catalog \texttt{6c04a58a05219d9c}; bootstrap seed 20261202.
+No client data is used.}
+
+\end{document}
